@@ -4,7 +4,8 @@ import { useCallback, useRef } from "react";
 
 const COLORS = ["#E8503E", "#F97066", "#1A1A2E", "#6B7280", "#FACC15", "#38BDF8"];
 const PIECE_COUNT = 180;
-const DURATION_MS = 4500;
+const LIFETIME_MS = 4500;
+const FADE_MS = 1000;
 
 type Piece = {
   x: number;
@@ -18,52 +19,82 @@ type Piece = {
   wobble: number;
   wobbleSpeed: number;
   color: string;
+  born: number;
 };
 
+type Scene = {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  pieces: Piece[];
+  width: number;
+  height: number;
+};
+
+function createScene(): Scene {
+  const canvas = document.createElement("canvas");
+  canvas.style.cssText =
+    "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9999";
+  document.body.appendChild(canvas);
+  const ctx = canvas.getContext("2d")!;
+
+  const dpr = window.devicePixelRatio || 1;
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  ctx.scale(dpr, dpr);
+
+  return { canvas, ctx, pieces: [], width, height };
+}
+
+function makePieces(width: number, height: number, now: number): Piece[] {
+  return Array.from({ length: PIECE_COUNT }, () => ({
+    x: Math.random() * width,
+    y: -20 - Math.random() * height * 0.6,
+    w: 6 + Math.random() * 6,
+    h: 10 + Math.random() * 8,
+    vx: -0.6 + Math.random() * 1.2,
+    vy: 2 + Math.random() * 3,
+    rotation: Math.random() * Math.PI * 2,
+    spin: -0.15 + Math.random() * 0.3,
+    wobble: Math.random() * Math.PI * 2,
+    wobbleSpeed: 0.03 + Math.random() * 0.05,
+    color: COLORS[Math.floor(Math.random() * COLORS.length)],
+    born: now,
+  }));
+}
+
 export default function ConfettiButton() {
-  const runningRef = useRef(false);
+  const sceneRef = useRef<Scene | null>(null);
 
   const rainConfetti = useCallback(() => {
-    if (runningRef.current) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    runningRef.current = true;
 
-    const canvas = document.createElement("canvas");
-    canvas.style.cssText =
-      "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9999";
-    document.body.appendChild(canvas);
-    const ctx = canvas.getContext("2d")!;
+    const now = performance.now();
 
-    const dpr = window.devicePixelRatio || 1;
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
-    ctx.scale(dpr, dpr);
+    // Läuft schon eine Animation, kommen die neuen Schnipsel einfach dazu.
+    if (sceneRef.current) {
+      const s = sceneRef.current;
+      s.pieces.push(...makePieces(s.width, s.height, now));
+      return;
+    }
 
-    const pieces: Piece[] = Array.from({ length: PIECE_COUNT }, () => ({
-      x: Math.random() * width,
-      y: -20 - Math.random() * height * 0.6,
-      w: 6 + Math.random() * 6,
-      h: 10 + Math.random() * 8,
-      vx: -0.6 + Math.random() * 1.2,
-      vy: 2 + Math.random() * 3,
-      rotation: Math.random() * Math.PI * 2,
-      spin: -0.15 + Math.random() * 0.3,
-      wobble: Math.random() * Math.PI * 2,
-      wobbleSpeed: 0.03 + Math.random() * 0.05,
-      color: COLORS[Math.floor(Math.random() * COLORS.length)],
-    }));
+    const scene = createScene();
+    scene.pieces = makePieces(scene.width, scene.height, now);
+    sceneRef.current = scene;
 
-    const start = performance.now();
+    const frame = (t: number) => {
+      const { ctx, width, height } = scene;
+      scene.pieces = scene.pieces.filter(
+        (p) => t - p.born < LIFETIME_MS && p.y < height + 40
+      );
 
-    const frame = (now: number) => {
-      const elapsed = now - start;
-      const fade = Math.max(0, 1 - Math.max(0, elapsed - (DURATION_MS - 1000)) / 1000);
       ctx.clearRect(0, 0, width, height);
-      ctx.globalAlpha = fade;
 
-      for (const p of pieces) {
+      for (const p of scene.pieces) {
+        const age = t - p.born;
+        ctx.globalAlpha = Math.min(1, Math.max(0, (LIFETIME_MS - age) / FADE_MS));
+
         p.wobble += p.wobbleSpeed;
         p.x += p.vx + Math.sin(p.wobble) * 0.8;
         p.y += p.vy;
@@ -78,11 +109,11 @@ export default function ConfettiButton() {
         ctx.restore();
       }
 
-      if (elapsed < DURATION_MS) {
+      if (scene.pieces.length > 0) {
         requestAnimationFrame(frame);
       } else {
-        canvas.remove();
-        runningRef.current = false;
+        scene.canvas.remove();
+        sceneRef.current = null;
       }
     };
 
