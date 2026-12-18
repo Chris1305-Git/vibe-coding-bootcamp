@@ -1,5 +1,3 @@
-import ConfettiButton from "@/components/ConfettiButton";
-
 export default function ShimmerQuote({ text }: { text: string }) {
   return (
     <div className="text-center max-w-4xl">
@@ -8,7 +6,6 @@ export default function ShimmerQuote({ text }: { text: string }) {
         &bdquo;{text}&ldquo;
       </p>
       <div className="accent-bar mx-auto mt-8" />
-      <ConfettiButton />
     </div>
   );
 }
